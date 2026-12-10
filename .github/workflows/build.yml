@@ -1,0 +1,46 @@
+name: Build KernelSU-Next for Realme Pad
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 clang-14 lld-14 llvm-14 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          sudo ln -sf /usr/bin/clang-14 /usr/bin/clang
+          sudo ln -sf /usr/bin/ld.lld-14 /usr/bin/ld.lld
+
+      - name: Integrate KernelSU-Next
+        run: |
+          HOST="github.com"
+          git clone -b next --depth=1 "https://${HOST}/rifsxd/KernelSU-Next.git"
+          ln -sf "$PWD/KernelSU-Next/kernel" drivers/kernelsu
+          grep -q "kernelsu" drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/RMP6768_defconfig
+          echo "CONFIG_KPROBES=y" >> arch/arm64/configs/RMP6768_defconfig
+          echo "CONFIG_HAVE_KPROBES=y" >> arch/arm64/configs/RMP6768_defconfig
+          echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/RMP6768_defconfig
+          echo "CONFIG_OVERLAY_FS=y" >> arch/arm64/configs/RMP6768_defconfig
+
+      - name: Compile Kernel
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          make O=out ARCH=arm64 RMP6768_defconfig
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RealmePad-KernelSU-Image
+          path: out/arch/arm64/boot/Image.gz-dtb
